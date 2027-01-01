@@ -226,6 +226,8 @@ input[type=range]::-webkit-slider-thumb{appearance:none;background:var(--gold);h
 
 .stickPoint{position:absolute;pointer-events:none;transform:translate(8px,-110%);background:#14101e;color:#8efae0;border:1px solid currentColor;border-radius:50%;font-weight:700;font-size:12px;line-height:22px;text-align:center;width:24px;box-shadow:0 2px 6px #05030988}
 #stickB{color:#ffcc59}
+#stickA.stickGrip,#stickB.stickGrip{box-sizing:border-box;transform:translate(-50%,-50%);width:34px;height:34px;line-height:30px;font-size:16px;font-weight:800;color:#151326;border:2px solid white;background:radial-gradient(circle at 37% 25%,#ffffff99,transparent 55%),#45efd2;box-shadow:0 0 0 2px #19142c,0 3px 8px #0009,inset 0 -4px 5px #0002}
+#stickB.stickGrip{background-color:#ffc44d}
 #stickSetup,#surfaceSetup{background:#31213e;margin:13px 0 5px;padding:14px;border:1px solid #8567ae;border-radius:10px}
 #placementSetup{background:#241b30;border:1px solid #61487a;border-radius:10px;margin:10px 0 6px;padding:10px 11px}
 #placementSetup h3{margin:0 0 8px}

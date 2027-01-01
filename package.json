@@ -1,6 +1,6 @@
 {
   "name": "universal-slicer",
-  "version": "0.6.43",
+  "version": "0.6.45",
   "description": "",
   "main": "dist/main.cjs",
   "scripts": {

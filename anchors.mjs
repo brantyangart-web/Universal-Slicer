@@ -1,3 +1,4 @@
+import {stickRadius} from './solids.mjs'
 import {configFor} from './models.mjs'
 import {arr,vec,postShapes,relation} from './geometry.mjs'
 
@@ -110,7 +111,7 @@ export function supportPick(j,links,id,point,exclude){
   const along=s.radius?0:point.clone().sub(s.a).dot(s.axis)
   const t=s.radius?0:Math.max(0,Math.min(1,along/s.length))
   const center=s.radius?s.a.clone():s.a.clone().lerp(s.b,t)
-  const radius=s.radius||s.r0+(s.r1-s.r0)*t
+  const radius=s.radius||stickRadius(s,t)
   const dist=point.distanceTo(center)
   if(!s.radius&&Math.abs(along-t*s.length)>.025||dist>radius+.025)continue
   const cost=Math.abs(dist-radius)

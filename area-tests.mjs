@@ -64,3 +64,20 @@ assert.equal(grow(slab,j,{action:'delete',ids:[0,1,2,3,4]}),null)
 assert.equal(grow(slab,j,{action:'delete',id:4}).tips.length,4)
 assert.equal(j.forest.tips.length,5)
 console.log('FDM tree tip ranges, group offset, rerouting after deletion and single edit compatibility passed')
+
+import {treeElbow,moveTreeElbow} from './tree-elbow.mjs'
+import {index,project,openProject} from './geometry.mjs'
+import {forestMesh} from './fdm-mesh.mjs'
+const from=treeElbow(j.forest,1),model=index(slab)
+const to=[from[0]+.25,from[1]-.1,from[2]-.2]
+const moved=moveTreeElbow(j.forest,from,to,model)
+assert(!moved.error,moved.error)
+assert.deepEqual(treeElbow(j.forest,1),from)
+assert.deepEqual(treeElbow(moved.forest,1),to)
+assert.deepEqual(moved.forest.tips,j.forest.tips)
+assert(moved.preview.parts.length>=2&&forestMesh(moved.preview).length)
+assert(moved.preview.parts.every(p=>p.rows.some(r=>to.every((v,i)=>Math.abs(v-r[i])<1e-6))))
+assert.notDeepEqual(forestMesh(moved.forest),forestMesh(j.forest))
+assert.deepEqual(treeElbow(openProject(project({...j,forest:moved.forest})).forest,1),to)
+assert(moveTreeElbow(j.forest,from,[0,0,20],model).error)
+console.log('Generated FDM elbow, connected sections, preview, contact and reload passed')

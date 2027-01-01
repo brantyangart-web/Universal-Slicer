@@ -212,3 +212,29 @@ assert.equal(placementGrade(two,'bridge'),'Auto')
 two.mode='FDM'
 assert.equal(placementGrade(two,'add'),'Auto')
 console.log('Tool choices stay independent between models, tools and processes after saving')
+
+import {Vector3 as Point,Raycaster,MeshBasicMaterial,DoubleSide,Mesh} from 'three'
+import {meshGeometry as stickGeometry} from './geometry.mjs'
+for(const mode of ['Resin','FDM']){
+ const j=newJob('Stretch',planes)
+ j.mode=mode
+ for(const [x,y,z] of [[0,0,10],[12,-4,22],[34,14,32]]){
+  const p={id:1,root:[0,0,1],tip:[x,y,z],low:[x/2,y/2,(z+1)/2],high:[x/2,y/2,(z+1)/2],
+   size:1,manual:true,stick:true,bridge:true,fdmPads:mode==='FDM',[mode+'Diameter']:1.2}
+  j.posts=[p]
+  const mesh=new Mesh(stickGeometry(supports(j)),new MeshBasicMaterial({side:DoubleSide}))
+  const a=new Point(...p.root),b=new Point(...p.tip)
+  if(mode==='FDM')b.z-=j.settings.FDM.layer*j.settings.FDM.gap
+  const axis=b.clone().sub(a).normalize(),u=x?new Point(-y,x,0).normalize():new Point(1,0,0)
+  for(const t of [.25,.5,.75]){
+   const center=a.clone().lerp(b,t)
+   for(const dir of [u,new Point().crossVectors(axis,u)]){
+    for(const sign of [-1,1]){
+     const hit=new Raycaster(center,dir.clone().multiplyScalar(sign)).intersectObject(mesh)[0]
+     assert(hit&&Math.abs(hit.distance-.6)<.012,mode+' '+t+' radius '+hit?.distance)
+    }
+   }
+  }
+ }
+}
+console.log('Resin and FDM sticks retain diameter at quarter, midpoint and three-quarter sections after stretching')

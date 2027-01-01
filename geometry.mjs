@@ -1,6 +1,6 @@
 import {validateTypes as validateFdmTypes,validateContact,types as fdmTypes} from './fdm-types.mjs'
 import {checkGap} from './fdm-gap.mjs'
-import {connector,connectorIssue} from './fdm-connectors.mjs'
+import {connector,connectorIssue,bridgeBody} from './fdm-connectors.mjs'
 import {validateForest,forestMesh,loft} from './fdm-mesh.mjs'
 import {buildVolume} from './printers.mjs'
 import {linkPoint,validateLinks,withConnectors} from './anchors.mjs'
@@ -343,9 +343,16 @@ export function braceShapes(j,p,links,errors){
   }
   return shapes
 }
+export function connectorMesh(shapes){
+  const shape=shapes[0]
+  if(!shape.padRows)return loft(shape.rows)
+  const mesh=join([...bridgeBody(shapes).map(g=>g.attributes.position.array),...shape.padRows.filter(Boolean).map(rows=>loft(rows))])
+  mesh.rows=shape.rows
+  return mesh
+}
 export function postMesh(j,p,links,errors){
   const shapes=postShapes(j,p,links)
-  if(shapes[0]?.rows)return loft(shapes[0].rows)
+  if(shapes[0]?.rows)return connectorMesh(shapes)
   return surface(shapes.concat(braceShapes(j,p,links,errors)))
 }
 export function raftFit(j,id=j.active,{feetOnly=false,links=relation(j)}={}){

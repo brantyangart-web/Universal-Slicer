@@ -1,10 +1,18 @@
-# Universal Slicer 0.6.43
+# Universal Slicer 0.6.45
+
+## Straight sticks
+
+Select a stick to show two handles. Drag the turquoise **A** to move the lower end or the gold **B** to move the upper end. Both stay visible through neighboring supports and spread apart when viewed end-on. Stretching the stick extends the round shaft. Only the short model contacts taper. Check clearance when opening older projects because the shaft now occupies more space.
 
 ## Process-specific clearing and bridge controls
 
 Clear FDM supports or Clear Resin supports affects only the current model and process. The other layout stays available when you switch back. Scaling still changes the shared source mesh and requires clearing both layouts after confirmation.
 
-On a selected bridge, drag the lower gold pad to shift the lower elbow sideways and the cyan arrow to adjust its height. The upper pad and blue arrow adjust only the upper elbow. Drag the shaft to move both sideways. For a straight stick, choose **Convert to bridge with elbows** to make its two joints editable. Check the new shape and any clearance warnings. Ctrl+Z restores the straight stick.
+In Prepare, drag a scale handle outward by 360 pixels to double the size, or inward by the same distance to halve it.
+
+Select a support and drag the centered gold ball in XY. Drag its blue arrow vertically to change Z. FDM tree edits move the connected sections together. Rebuilding a tree recalculates its joints.
+
+On a selected bridge, drag the lower gold ball to shift the lower elbow sideways and the cyan arrow to adjust its height. The upper ball and blue arrow adjust only the upper elbow. Drag the shaft to move both sideways. For a straight stick, choose **Convert to bridge with elbows** to make its two joints editable. Check the new shape and any clearance warnings. Ctrl+Z restores the straight stick.
 
 ## 0.6.42
 

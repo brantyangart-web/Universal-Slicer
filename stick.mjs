@@ -5,7 +5,7 @@ import {owner} from './plate.mjs'
 import {configFor} from './models.mjs'
 import {applyPreset,resizeResin} from './strength.mjs'
 
-// A stick is one straight pair of tapers. Its midpoint is derived from
+// A stick has a straight shaft and short contact tapers. Its midpoint is derived from
 // the endpoints, never an independently draggable elbow.
 export function midpoint(post){
  post.low=post.high=arr(vec(post.root).lerp(vec(post.tip),.5))

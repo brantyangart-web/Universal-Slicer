@@ -1,7 +1,8 @@
+import {stickSections} from './solids.mjs'
 import * as T from 'three'
-import {postShapes,braceShapes,relation} from './geometry.mjs'
+import {connectorMesh,postShapes,braceShapes,relation} from './geometry.mjs'
 import {movedPosts} from './plate.mjs'
-import {loft,shiftForest} from './fdm-mesh.mjs'
+import {shiftForest} from './fdm-mesh.mjs'
 
 // Most drags are planar. Move the existing meshes without touching their
 // position buffers. A lift or tilt changes lengths, so draw the same analytic
@@ -20,7 +21,7 @@ function batch(parent,material){
   let count=0,size=0
   for(const s of shapes){
    if(s.rows){
-    s.tris=loft(s.rows);count+=s.tris.length/3;size+=s.tris.length/3
+    s.tris=connectorMesh(s.connector);count+=s.tris.length/3;size+=s.tris.length/3
    }else if(s.radius){
     count+=ball.attributes.position.count;size+=ball.index.count
    }else{count+=sides*2;size+=(4*sides-4)*3}
@@ -116,8 +117,8 @@ export function placementPreview(j,group,meshes,pad,tree,spots){
    const p=links.byId.get(m.userData.id)
    if(!groups.has(m.material))groups.set(m.material,[])
    const shapes=postShapes(local,p,links)
-   if(shapes[0]?.rows)groups.get(m.material).push(shapes[0])
-   else groups.get(m.material).push(...shapes,...braceShapes(local,p,links))
+   if(shapes[0]?.rows)groups.get(m.material).push({rows:shapes[0].rows,connector:shapes})
+   else groups.get(m.material).push(...shapes.flatMap(stickSections),...braceShapes(local,p,links))
   }
   for(const [material,shapes] of groups){
    if(!batches.has(material))batches.set(material,batch(group,material))

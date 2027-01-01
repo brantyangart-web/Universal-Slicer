@@ -9,10 +9,15 @@ const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1])
 export function loft(rows,angle=0){
  const a=[],n=20
  let prev
- for(const [x,y,z,d,length=0,depth=0] of rows){
+ for(const row of rows){
+  const [x,y,z,d,length=0,depth=0]=row
   const ring=Array.from({length:n},(_,i)=>{
    const t=(i+.5)*2*Math.PI/n
    const u=Math.cos(t)*d/2+Math.sign(Math.cos(t))*length/2,v=Math.sin(t)*d/2+Math.sign(Math.sin(t))*depth/2
+   if(row.stretch){
+    const [nx,ny,gain]=row.stretch,shift=gain*(u*nx+v*ny)
+    return [x+u+shift*nx,y+v+shift*ny,z]
+   }
    return [x+u*Math.cos(angle)-v*Math.sin(angle),y+u*Math.sin(angle)+v*Math.cos(angle),z]
   })
   for(let i=0;i<n;i++){

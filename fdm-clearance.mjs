@@ -16,14 +16,20 @@ function cut(a,n,b,x,y,z,d){
  }
  return k
 }
+// Support function of the tilted stick section in a horizontal direction.
+function extent(row,x,y){
+ const [nx,ny,gain]=row.stretch,d=gain*(nx*x+ny*y)
+ return row[3]*Math.hypot(x+d*nx,y+d*ny)/2
+}
 function edge(p,x,y,pad,u=x,v=y){
+ if(p.stretch)return p[0]*x+p[1]*y+extent(p,x,y)+pad
  return p[0]*x+p[1]*y+p[3]*apothem+(Math.abs(u)*(p[4]||0)+Math.abs(v)*(p[5]||0))/2+pad
 }
 function clipSection(g,a,b,pad,end=false,yaw=0){
  const dz=b[2]-a[2],box=new Box3()
  if(dz<=1e-7)return true
  const c=Math.cos(yaw),s=Math.sin(yaw)
- const w=(p,i)=>(p[3]+Math.abs(c)*(p[4+i]||0)+Math.abs(s)*(p[5-i]||0))/2+pad
+ const w=(p,i)=>p.stretch?extent(p,1-i,i)+pad:(p[3]+Math.abs(c)*(p[4+i]||0)+Math.abs(s)*(p[5-i]||0))/2+pad
  for(let i=0;i<2;i++){
   box.min.setComponent(i,Math.min(a[i]-w(a,i),b[i]-w(b,i)))
   box.max.setComponent(i,Math.max(a[i]+w(a,i),b[i]+w(b,i)))
@@ -68,21 +74,21 @@ export function seatHeight(g,row,z,yaw){
  high[2]=z
  return clipSection(g,row,high,0,true,yaw)
 }
-export function clearRows(g,rows,pad=0){
+export function clearRows(g,rows,pad=0,yaw=0){
  // Include the coplanar bottom triangles when checking a flared foot.
  // Testing just above zero can miss a foot entirely inside a solid base.
  if(rows[0]?.[2]===0&&g.boundingBox.min.z<.0001){
   const foot=rows[0],low=foot.slice(),high=foot.slice()
   low[2]=-.001;high[2]=.001
-  if(clipSection(g,low,high,Math.max(.15,pad)))return false
+  if(clipSection(g,low,high,Math.max(.15,pad),false,yaw))return false
  }
  for(let i=rows.length-1;i>0;i--){
   const a=rows[i-1],b=rows[i]
-  const n=Math.max(1,Math.ceil(Math.hypot(a[0]-b[0],a[1]-b[1])/1.35))
+  const n=a.stretch||b.stretch?1:Math.max(1,Math.ceil(Math.hypot(a[0]-b[0],a[1]-b[1])/1.35))
   let prev=b
   for(let k=n-1;k>=0;k--){
    const q=k?[0,1,2,3,4,5].map(j=>((a[j]||0)*(n-k)+(b[j]||0)*k)/n):a
-   if(clipSection(g,q,prev,pad))return false
+   if(clipSection(g,q,prev,pad,false,yaw))return false
    prev=q
   }
  }

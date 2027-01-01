@@ -77,7 +77,7 @@ for(const layer of [.08,.1]){
   const {post,error}=proposedStick(b,index(slot),[[0,0,3],[1,0,12]],0,[],bridge)
   assert(!error)
   const shapes=postShapes(b,post,relation(b))
-  assert(!shapes.some(v=>v.kind==='Elbow'))
+  assert.equal(shapes.filter(v=>v.kind==='Elbow').length,bridge?2:0)
   const rows=shapes[0].rows
   assert.equal(rows[0][2],3)
   assert.equal(rows.at(-1)[2],12-layer)

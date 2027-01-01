@@ -15,6 +15,20 @@ export function strut(kind,a,b,r0,r1,allow=0){
  return {kind,a,b,axis,length,u,v,r0,r1,allow}
 }
 
+// Preserve the two historical half-stick reference intervals for linked
+// supports. Split them at the shoulder only for drawing and physical checks.
+export function stickSections(s){
+ if(s.shoulder==null)return [s]
+ const m=s.a.clone().lerp(s.b,s.shoulder),r=Math.max(s.r0,s.r1)
+ return [strut(s.kind,s.a,m,s.r0,r,s.r0<r?s.allow:0),
+         strut(s.kind,m,s.b,r,s.r1,s.r1<r?s.allow:0)]
+}
+export function stickRadius(s,t){
+ const f=s.shoulder
+ if(f!=null)t=s.r0<s.r1?Math.min(1,t/f):Math.max(0,(t-f)/(1-f))
+ return s.r0+(s.r1-s.r0)*t
+}
+
 // Same primitives drive the viewport, layer masks, STL and clearance checks.
 // Both ends of a frustum are normal to its own axis, regardless of shaft direction.
 export function pieces(p,base,d,s,raft,fdm=false){
@@ -45,7 +59,14 @@ export function pieces(p,base,d,s,raft,fdm=false){
    }
   }
   const length=b.distanceTo(a)
-  const allowance=Math.min(.42*length,Math.max(.045,1.65*r))
+  // Extending a bridge adds parallel wall, never extra taper.
+  const neck=Math.max(1.4,2*R)
+  if(p.bridge&&length>neck){
+   const end=b.clone().lerp(a,neck/length)
+   segment('Join',a,end,R,R)
+   a=end
+  }
+  const allowance=Math.min(.42*a.distanceTo(b),Math.max(.045,1.65*r))
   const shoulder=top&&!fdm&&p.taperBase?Math.min(R,Math.max(r,p.taperBase/2)):R
   segment(top?'Upper taper':'Lower taper',a,b,shoulder,r,allowance)
   if(top&&fdm&&s.gap<0){
@@ -65,7 +86,12 @@ export function pieces(p,base,d,s,raft,fdm=false){
   const center=bottom.clone().lerp(top,.5)
   for(const end of [bottom,top]){
    const length=center.distanceTo(end)
-   segment('Stick',center,end,R,r,Math.min(.42*length,Math.max(.045,1.65*r)))
+   const radius=(end===bottom?p.rootLink:p.tipLink)?R:r
+   const neck=Math.min(length*.4,Math.max(.35,2*R))
+   const half=strut('Stick',center,end,R,radius,Math.min(.42*length,Math.max(.045,1.65*radius)))
+   if(!half)continue
+   if(radius<R)half.shoulder=1-neck/length
+   shapes.push(half)
   }
   if(fdm&&s.gap<0&&!p.tipLink)segment('Contact',top,top.clone().addScaledVector(up,padDepth(s)),r,r)
   else if(bite)for(const end of [bottom,top]){
@@ -95,14 +121,17 @@ export function pieces(p,base,d,s,raft,fdm=false){
  return shapes
 }
 
-// Both tapers share a single ring. Cap the two outer ends only, so there
-// are no overlapping discs inside the exported stick.
+// Shared rings make one watertight skin, including both contact bites.
 function stickSurface([lower,upper,...bites]){
  const loBite=bites.find(s=>s.a===lower.b),hiBite=bites.find(s=>s.a===upper.b)
- const {u,v,r0,r1}=upper
- const levels=[[lower.b,r1],[upper.a,r0],[upper.b,r1]]
- if(loBite)levels.unshift([loBite.b,r1])
- if(hiBite)levels.push([hiBite.b,r1])
+ const {u,v,r0}=upper
+ const levels=[[lower.b,lower.r1]]
+ for(const half of [lower,upper]){
+  if(half.shoulder!=null)levels.push([half.a.clone().lerp(half.b,half.shoulder),r0])
+ }
+ levels.push([upper.b,upper.r1])
+ if(loBite)levels.unshift([loBite.b,lower.r1])
+ if(hiBite)levels.push([hiBite.b,upper.r1])
  const rings=levels.map(([o,r])=>angles.map(([x,y])=>o.clone().addScaledVector(u,r*x).addScaledVector(v,r*y)))
  const out=new Float32Array((rings.length*2*sides-4)*9)
  let k=0
@@ -171,6 +200,7 @@ export function nearBody(g,shapes,margin,inner){
  for(const s of shapes)if(['Shaft','Elbow','Brace','Join','Foot'].includes(s.kind)&&intersects(g.boundsTree,s,margin,inner))return s.kind
 }
 function intersects(tree,shape,clearance=0,inner){
+ if(shape.shoulder!=null)return stickSections(shape).some(part=>intersects(tree,part,clearance,inner))
  const margin=clearance||.012
  const {a,b,axis,length,u,v,r0,r1,radius,allow}=shape
  if(radius){
@@ -245,6 +275,7 @@ export function obstruction(g,shapes,collisionsOnly=false,inner){
 // Clip an island's horizontal pixel run (X × layer interval) against a
 // support solid. Include each pixel's half-width along Y in every plane.
 export function crossesRun(shape,x0,x1,y,dy,z0,z1){
+ if(shape.shoulder!=null)return stickSections(shape).some(part=>crossesRun(part,x0,x1,y,dy,z0,z1))
  const {a,radius,axis,length,u,v,r0,r1}=shape
  if(radius){
   const dx=Math.max(0,x0-a.x,a.x-x1),dz=Math.max(0,z0-a.z,a.z-z1)

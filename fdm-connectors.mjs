@@ -1,10 +1,11 @@
 import {padDepth} from './fdm-gap.mjs'
-import {Vector3,Ray,DoubleSide} from 'three'
+import {ConvexGeometry} from 'three/addons/geometries/ConvexGeometry.js'
+import {Matrix4,Vector3,Ray,DoubleSide} from 'three'
 import {clearRows} from './fdm-clearance.mjs'
 import {inside,strut} from './solids.mjs'
 
 // Model bridges and short sticks keep independent, editable endpoints.
-// Loft a single closed solid, with horizontal pads and a nozzle-safe waist.
+// Keep horizontal contact rows for pads, clearance and straight sticks.
 // A lower pad sits on its host. Only the upper model pad gets the air gap.
 export function connector(p,d,config){
  const s=p.fdmPreset?{...config.settings.FDM,...p.fdmPreset}:config.settings.FDM,tip=d.tip
@@ -31,11 +32,30 @@ export function connector(p,d,config){
  function pad(q,r,linked,upper){
   if(linked){rows.push([...q,w]);return}
   const t=Math.min(.36,Math.max(2*s.layer,.24)/Math.abs(r[2]-q[2]))
-  const shoulder=q.map((x,i)=>x+t*(r[i]-x))
+  const shoulder=q.map((x,i)=>i===2?x+t*(r[i]-x):x)
   const pair=[[...q,tip,...ext],[...shoulder,tip,...ext]]
   rows.push(...(upper?pair.reverse():pair))
  }
- if(p.rib){
+ if(p.stick&&!p.rib){
+  // The shoulders stay a fixed distance from their respective contacts.
+  // A horizontal cut through a tilted cylinder is an ellipse. Stretch only
+  // along the projected axis, keeping the breakaway pads horizontal.
+  const dx=b[0]-a[0],dy=b[1]-a[1],run=Math.hypot(dx,dy),length=Math.hypot(run,h)
+  const extra=Math.min(length/h-1,run/w)
+  const stretch=run?[dx/run,dy/run,extra]:null
+  function end(q,other,linked,upper){
+   const pad=linked?0:Math.min(.18,Math.max(2*s.layer,.24)/h)
+   const neck=linked?0:Math.min(.24,pad+Math.max(.35,w)/length)
+   const at=t=>q.map((x,i)=>x+t*(other[i]-x))
+   const shoulder=[...at(neck),w]
+   if(stretch)shoulder.stretch=stretch
+   const rings=linked?[shoulder]:[[...q,tip,...ext],[...at(pad),tip,...ext],shoulder]
+   rows.push(...(upper?rings.reverse():rings))
+   if(!linked&&tip<w)parts[upper?1:0].shoulder=upper?1-2*neck:2*neck
+  }
+  end(a,b,p.rootLink,false)
+  end(b,a,p.tipLink,true)
+ }else if(p.rib){
   rows.push([...a,tip,...ext],[...mid,w,...ext],[...b,tip,...ext])
  }else{
  pad(a,sections[1],p.rootLink,false)
@@ -48,6 +68,10 @@ export function connector(p,d,config){
   const end=rows.at(-1).slice()
   end[2]+=padDepth(s)
   rows.push(end)
+ }
+ if(!p.stick&&!p.rib){
+  parts.push({kind:'Elbow',a:parts[1].a,radius:w/2},{kind:'Elbow',a:parts[1].b,radius:w/2})
+  parts[0].padRows=[p.rootLink?null:rows.slice(0,2),p.tipLink?null:rows.slice(s.gap<0?-3:-2)]
  }
  parts[0].rows=rows
  return parts
@@ -109,7 +133,49 @@ export function connectorIssue(g,p,shapes,config){
   if(g.boundsTree.raycastFirst(new Ray(start,dir),DoubleSide,0,length-.002))return type+' intersects model'
  }
  if(!clearRows(g,p.rib?exposed(body,config.settings.FDM,p):body))return type+' intersects model'
+ if(shapes[0].padRows){
+  const identity=new Matrix4()
+  for(const segment of bridgeBody(shapes)){
+   if(g.boundsTree.intersectsGeometry(segment,identity))return type+' intersects model'
+  }
+ }
  if(inside(g,shapes[0].b))return type+' inside model'
  const slope=Math.tan((config.treeOptions?.tilt??35)*Math.PI/180)
- if(shapes.some(v=>Math.hypot(v.axis.x,v.axis.y)>v.axis.z*slope+.00001))return 'Exceeds maximum branch tilt'
+ if(shapes.some(v=>v.axis&&Math.hypot(v.axis.x,v.axis.y)>v.axis.z*slope+.00001))return 'Exceeds maximum branch tilt'
+}
+
+// The convex hull of equal balls is a round-ended cylinder in any direction.
+// Bound the balls at the pad shoulders so even a very short bridge respects
+// the layer gap. Each span is closed and overlaps its neighbor at the joint.
+const circle=Array.from({length:20},(_,i)=>{
+ const t=(i+.5)*Math.PI/10
+ return [Math.cos(t),Math.sin(t)]
+})
+export function bridgeBody(parts){
+ const shaft=parts[1],r=shaft.r0
+ const [bottom,top]=parts[0].padRows
+ const min=bottom?bottom[1][2]:-Infinity,max=top?top[0][2]:Infinity
+ function ball(c){
+  const points=[]
+  for(let i=0;i<=12;i++){
+   const z=Math.max(min,Math.min(max,c.z+r*Math.cos(i*Math.PI/12)))
+   const radius=Math.sqrt(Math.max(0,r*r-(z-c.z)**2))
+   for(const [x,y] of circle)points.push(new Vector3(c.x+x*radius,c.y+y*radius,z))
+  }
+  return points
+ }
+ const low=ball(shaft.a),high=ball(shaft.b)
+ function arm(c,joint,pad,end){
+  if(!pad)return new ConvexGeometry([...joint,...ball(end)])
+  const [a,b]=pad===bottom?pad:[pad[1],pad[0]]
+  // Overlap the horizontal pad by half its depth.
+  const center=new Vector3(...a).lerp(new Vector3(...b),.5)
+  const points=circle.map(([x,y])=>new Vector3(
+   center.x+(x*a[3]+Math.sign(x)*a[4])/2,
+   center.y+(y*a[3]+Math.sign(y)*a[5])/2,center.z))
+  const length=center.distanceTo(c),neck=Math.max(1.4,2*r)
+  if(length>neck)points.push(...ball(center.clone().lerp(c,neck/length)))
+  return new ConvexGeometry([...joint,...points])
+ }
+ return [arm(shaft.a,low,bottom,parts[0].a),new ConvexGeometry([...low,...high]),arm(shaft.b,high,top,parts[2].b)]
 }

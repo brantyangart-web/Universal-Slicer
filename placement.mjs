@@ -36,10 +36,18 @@ export function resin(color){
  return material
 }
 
+// Uniform scale follows screen travel, independent of zoom and grab radius.
+export function scaleDrag(x,y,dx,dy){
+ const length=Math.hypot(dx,dy)
+ const travel=length>6?(x*dx+y*dy)/length:(x-y)/Math.SQRT2
+ return T.MathUtils.clamp(2**(travel/360),.001,100)
+}
+
 // Part buffers stay in file space. Selection and drags only change transforms.
 export function placementControl(scene,camera,draw,actions){
  const gizmo=new TransformControls(camera),helper=gizmo.getHelper(),pivot=new T.Group(),others=new T.Group()
  scene.add(helper,pivot,others)
+ let scaleStart
  gizmo.setSize(.86)
  // The glossy resin shader adds bright white reflections even to dark
  // colors. Keep those highlights only on the current selection.
@@ -138,6 +146,10 @@ export function placementControl(scene,camera,draw,actions){
   if(gizmo.object&&gizmo.axis&&!e.shiftKey&&!e.ctrlKey){
    helper.updateMatrixWorld(true);gizmo.pointerDown(pt)
    e.target.setPointerCapture(e.pointerId)
+   if(mode==='scale'){
+    const c=origin.clone().project(camera),b=e.target.getBoundingClientRect()
+    scaleStart={x:e.clientX,y:e.clientY,dx:(pt.x-c.x)*b.width/2,dy:(c.y-pt.y)*b.height/2}
+   }
    changed=false
    return
   }
@@ -187,12 +199,13 @@ export function placementControl(scene,camera,draw,actions){
   }
   if(!gizmo.object)return
   if(!gizmo.dragging){if(!e.buttons)gizmo.pointerHover(pointer(e));return}
-  gizmo.pointerMove({...pointer(e),button:-1})
+  if(mode!=='scale')gizmo.pointerMove({...pointer(e),button:-1})
   if(mode==='translate')pivot.position.z=origin.z+actions.layoutLift(pivot.position.z-origin.z)
   changed=true
   if(mode==='scale'){
-   const factor=pivot.scale[gizmo.axis[0].toLowerCase()]
-   pivot.scale.setScalar(Number.isFinite(factor)?Math.min(100,Math.max(.001,factor)):1)
+   const {x,y,dx,dy}=scaleStart
+   pivot.scale.setScalar(scaleDrag(e.clientX-x,e.clientY-y,dx,dy))
+   draw()
    pivot.position.z=origin.z+(origin.z-box.min.z)*(pivot.scale.x-1)
    return (pivot.scale.x*100).toFixed(1)+'%'
   }
@@ -213,23 +226,15 @@ export function placementControl(scene,camera,draw,actions){
 
 export function jointHandle(clip,lower=false){
  const root=new T.Group()
- const blue=new T.MeshBasicMaterial({color:0x358dff,clippingPlanes:[clip]})
- const gold=new T.MeshBasicMaterial({color:0xffcf52,side:T.DoubleSide,transparent:true,opacity:.82,clippingPlanes:[clip],depthWrite:false})
- function add(key,geom,material,z){
+ const blue=new T.MeshBasicMaterial({color:lower?0x38ceff:0x358dff,clippingPlanes:[clip],depthTest:false,depthWrite:false,transparent:true})
+ const gold=new T.MeshPhongMaterial({color:0xffbf24,emissive:0x563300,shininess:32,transparent:true,opacity:.8,clippingPlanes:[clip],depthTest:false,depthWrite:false})
+ function add(key,geom,material,x,y){
   const m=new T.Mesh(geom,material)
-  m.position.z=z;m.renderOrder=8;m.userData.key=key;root.add(m)
-  return m
+  m.position.set(x,y,0);m.renderOrder=8;m.userData.key=key;root.add(m)
  }
- const pad=add('xy',new T.PlaneGeometry(32,32),gold,0)
- pad.position.set(lower?-17:17,lower?-17:17,0)
- if(lower){
-  pad.userData.key='low'
-  const cyan=new T.MeshBasicMaterial({color:0x38ceff,clippingPlanes:[clip]})
-  add('lowerZ',new T.CylinderGeometry(2.6,2.6,42,12).rotateX(Math.PI/2),cyan,21).position.x=-27
-  add('lowerZ',new T.ConeGeometry(8,18,16).rotateX(Math.PI/2),cyan,51).position.x=-27
-  return root
- }
- add('z',new T.CylinderGeometry(2.6,2.6,48,12).rotateX(Math.PI/2),blue,-25)
- add('z',new T.ConeGeometry(8,18,16).rotateX(-Math.PI/2),blue,-58)
+ add(lower?'low':'xy',new T.SphereGeometry(17,32,20),gold,0,0)
+ const key=lower?'lowerZ':'z',sign=lower?-1:1
+ add(key,new T.CylinderGeometry(3.5,3.5,36,16),blue,sign*28,sign*12)
+ add(key,new T.ConeGeometry(9,18,20).rotateZ(lower?Math.PI:0),blue,sign*28,sign*39)
  return root
 }

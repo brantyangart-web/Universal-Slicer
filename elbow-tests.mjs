@@ -44,3 +44,48 @@ for(const mode of ['Resin','FDM']){
 }
 assert.deepEqual(jointHandle(null,true).children.map(m=>m.userData.key),['low','lowerZ','lowerZ'])
 console.log('Profile-specific deletion, both bridge joints, stick conversion, output meshes and reload passed')
+
+import {Vector3,Raycaster,Mesh,MeshBasicMaterial,DoubleSide} from 'three'
+import {postShapes,dims,meshGeometry} from './geometry.mjs'
+import {scaleDrag} from './placement.mjs'
+
+// Measure the actual printable surface along two perpendicular diameters,
+// including the extensions between the elbows and the short contact tapers.
+for(const mode of ['Resin','FDM']){
+ const j=newJob('Stretched',raw)
+ j.mode=mode
+ const p={...makePost(j,[18,1,30],[0,0,2]),manual:true,bridge:true,
+  low:[-6,3,8],high:[23,2,18],fdmPads:mode==='FDM'}
+ j.posts.push(p)
+ const links=relation(j),width=dims(j,p,links).trunk
+ const pieces=postShapes(j,p,links)
+ assert.equal(pieces.filter(s=>s.kind==='Elbow').length,2)
+ const mesh=new Mesh(meshGeometry(postMesh(j,p,links)),new MeshBasicMaterial({side:DoubleSide}))
+ for(const [a,b] of [[p.low,p.high],[p.root,p.low],[p.high,p.tip]]){
+  const mid=new Vector3(...a).lerp(new Vector3(...b),.5)
+  const axis=new Vector3(...b).sub(new Vector3(...a)).normalize()
+  const u=new Vector3(-axis.y,axis.x,0).normalize()
+  for(const v of [u,new Vector3().crossVectors(axis,u)]){
+   const diameter=[1,-1].reduce((sum,sign)=>{
+    const hit=new Raycaster(mid,v.clone().multiplyScalar(sign)).intersectObject(mesh)[0]
+    assert(hit)
+    return sum+hit.distance
+   },0)
+   assert(Math.abs(diameter-width)<.035*width,mode+' '+diameter+' vs '+width)
+  }
+ }
+}
+for(const lower of [false,true]){
+ const group=jointHandle(null,lower)
+ group.updateMatrixWorld()
+ const pick=(x,y)=>new Raycaster(new Vector3(x,y,100),new Vector3(0,0,-1)).intersectObject(group)[0]?.object.userData.key
+ for(const x of [-15,0,15])assert.equal(pick(x,0),lower?'low':'xy')
+ assert.equal(pick(lower?-28:28,0),lower?'lowerZ':'z')
+}
+for(const dx of [0,1,8,80]){
+ assert.equal(scaleDrag(0,0,dx,0),1)
+ assert(scaleDrag(10,0,dx,0)>1&&scaleDrag(10,0,dx,0)<1.02)
+}
+assert.equal(scaleDrag(360,0,40,0),2)
+assert.equal(scaleDrag(-360,0,40,0),.5)
+console.log('Stretched bridge cross-sections, joint picking and scale sensitivity passed')

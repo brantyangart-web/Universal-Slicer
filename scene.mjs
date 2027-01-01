@@ -1,3 +1,4 @@
+import {treeElbow,moveTreeElbow} from './tree-elbow.mjs'
 import {drillView} from './drill-view.mjs'
 import {forestMesh,tipSlices,selectionParts} from './fdm-mesh.mjs'
 import {areaSelect,areaTool} from './area-select.mjs'
@@ -62,7 +63,7 @@ export function viewport($,actions){
  const inactiveSupport=mat(0x484454,.9),inactiveBase=mat(0x393348,.9)
  const group=new T.Group(),handles=new T.Group(),spots=new T.Group()
  const ball=new T.SphereGeometry(1,14,10),dot=c=>new T.MeshBasicMaterial({color:c,depthTest:false})
- const red=new T.MeshBasicMaterial({color:0xff163c,clippingPlanes:[clip]}),tipColor=new T.MeshBasicMaterial({color:0x41ffe2,clippingPlanes:[clip]}),jointColor=new T.MeshBasicMaterial({color:0xff91f1,clippingPlanes:[clip]})
+ const red=new T.MeshBasicMaterial({color:0xff163c,clippingPlanes:[clip]}),tipColor=new T.MeshBasicMaterial({color:0x41ffe2,clippingPlanes:[clip]})
  scene.add(group,handles,spots,new T.HemisphereLight(0xeceaff,0x8b81a1,1.15))
  for(const [x,y,z,c,n] of [[-3,-4,5,0xfff9f4,2.05],[1,3,2,0xdbcbff,2.35],[3,-1,0,0xffffff,.45]]){
   const l=new T.DirectionalLight(c,n);l.position.set(x,y,z);scene.add(l)
@@ -102,15 +103,43 @@ export function viewport($,actions){
   }
   draw()
  }
+ // Screen-space grips stay selectable even when embedded in another post.
+ const stickGrips=[]
  function stickLabels(){
-  for(const [i,id] of ['stickA','stickB'].entries()){
-   const label=$(id),pt=draftPoints[i]
-   label.hidden=!pt
-   if(!pt)continue
-   const ndc=vec(pt).project(cam)
-   label.style.left=(ndc.x+1)*50+'%'
-   label.style.top=(1-ndc.y)*50+'%'
+  stickGrips.length=0
+  const p=handles.visible&&!actions.batch.multi()&&actions.tool()==='select'&&links?.byId.get(selected)
+  const editing=p?.stick&&!draftPoints.some(Boolean)
+  const points=editing?[p.root,p.tip]:draftPoints
+  const width=root.clientWidth,height=root.clientHeight
+  const ends=points.map(pt=>{
+   if(!pt||editing&&clip.distanceToPoint(vec(pt))<-.001)return null
+   const v=vec(pt).project(cam)
+   return [(v.x+1)*width/2,(1-v.y)*height/2]
+  })
+  // Fan out short or end-on sticks. Keep the true snap point under the
+  // grip before separation, and subtract the initial grip offset for the entire drag.
+  let dx=0,dy=0
+  if(editing&&ends[0]&&ends[1]){
+   const x=ends[1][0]-ends[0][0],y=ends[1][1]-ends[0][1],d=Math.hypot(x,y)
+   if(d<44){
+    dx=d<1?22:x*(22/d-.5)
+    dy=d<1?0:y*(22/d-.5)
+   }
   }
+  for(const [i,id] of ['stickA','stickB'].entries()){
+   const label=$(id),end=ends[i]
+   label.hidden=!end
+   if(!end)continue
+   const x=end[0]+(i?dx:-dx),y=end[1]+(i?dy:-dy)
+   label.classList.toggle('stickGrip',!!editing)
+   label.style.left=x+'px';label.style.top=y+'px'
+   if(editing)stickGrips.push({id:p.id,key:i?'tip':'root',x,y,end})
+  }
+ }
+ function stickGripAt(e){
+  if(!stickGrips.length||!handles.visible||actions.batch.multi())return
+  const b=canvas.getBoundingClientRect(),x=e.clientX-b.left,y=e.clientY-b.top
+  return stickGrips.find(h=>h.id===selected&&Math.hypot(h.x-x,h.y-y)<=19)
  }
  function mark(pt,layerZ=pt?.[2]){
   target=pt?vec(pt):null
@@ -169,6 +198,7 @@ export function viewport($,actions){
    for(const h of handles.children)h.scale.setScalar(5*(cam.top-cam.bottom)/cam.zoom/root.clientHeight)
    joint.scale.setScalar((cam.top-cam.bottom)/cam.zoom/root.clientHeight)
    lowerJoint.scale.copy(joint.scale)
+   joint.quaternion.copy(cam.quaternion);lowerJoint.quaternion.copy(cam.quaternion)
    for(const m of draft.children)if(m.userData.end)m.scale.setScalar(6*joint.scale.x)
    r.render(scene,cam)
    stickLabels()
@@ -314,8 +344,8 @@ export function viewport($,actions){
  function selectionMode(){
   const region=areaTool(actions.tool())
   handles.visible=group.visible&&!mode&&!region
-  joint.visible=handles.visible&&!actions.batch.multi()&&selected>0&&!links.byId.get(selected)?.stick
-  lowerJoint.visible=joint.visible&&!!links.byId.get(selected)?.bridge
+  joint.visible=handles.visible&&!actions.batch.multi()&&(selected<0?!!treeElbow(j.forest,-selected-1):selected>0&&!links.byId.get(selected)?.stick)
+  lowerJoint.visible=joint.visible&&!!(links.byId.get(selected)?.bridge||links.byId.get(selected)?.bend)
   draw()
  }
  function dispose(m){if(m){m.removeFromParent();m.geometry.dispose()}}
@@ -366,12 +396,14 @@ export function viewport($,actions){
    grip.userData.key='tree';grip.position.copy(vec(j.forest.tips[-id-1].p));grip.renderOrder=6
    handles.add(grip)
   }
-  joint.visible=!!p&&!p.stick&&handles.visible
-  lowerJoint.visible=joint.visible&&!!p?.bridge
-  if(lowerJoint.visible)lowerJoint.position.copy(vec(p.low))
+  const elbow=id<0&&!actions.batch.multi()&&treeElbow(j.forest,-id-1)
+  joint.visible=handles.visible&&!!(elbow||p&&!p.stick)
+  if(elbow)joint.position.copy(vec(elbow))
+  lowerJoint.visible=joint.visible&&!!(p?.bridge||p?.bend)
+  if(lowerJoint.visible)lowerJoint.position.copy(vec(p.bend||p.low))
   if(p)joint.position.copy(vec(p.high))
-  if(p)for(const key of p.stick?['root','tip']:p.parent?['high','tip']:p.bridge?['low','high','root','tip']:['root','high','tip']){
-   const h=new T.Mesh(ball,['root','tip'].includes(key)?tipColor:jointColor)
+  if(p&&!p.stick)for(const key of p.parent?['tip']:['root','tip']){
+   const h=new T.Mesh(ball,tipColor)
    h.userData.key=key;h.position.copy(vec(p[key]));h.renderOrder=5;handles.add(h)
   }
   draw()
@@ -523,8 +555,8 @@ export function viewport($,actions){
   return nearest
  }
  function visibleHandle(){
-  const grip=hit(handles)||[hit(joint),hit(lowerJoint)].filter(Boolean).sort((a,b)=>a.distance-b.distance)[0]
-  if(!grip)return
+  const grip=hit(handles)
+  if(!grip)return [hit(joint),hit(lowerJoint)].filter(Boolean).sort((a,b)=>a.distance-b.distance)[0]
   const surface=!body.transparent&&surfaceAtCursor()
   if(surface&&surface.distance+.001<grip.distance)return
   const post=hit(group)
@@ -605,6 +637,28 @@ export function viewport($,actions){
   }
   return branch||surface
  }
+ // A visible grip may represent an attachment on the far side. Prefer
+ // its host until the pointer leaves it, or the original model surface
+ // nearest the grab depth, facing the other end of the stick.
+ function stickEndAtCursor(p,key,orig){
+  const ref=orig[key+'Link']
+  if(ref?.id!=null){
+   const host=meshes.get(ref.id),h=host&&hit(host)
+   const anchor=h&&supportPick(j,links,ref.id,h.point,p.id)
+   if(anchor)return anchor
+  }
+  const picked=endpointAtCursor(p.id)
+  if(ref||picked?.ref||!picked||layer?.visible)return picked
+  const start=vec(orig[key]),other=vec(orig[key==='root'?'tip':'root'])
+  const depth=start.sub(cast.ray.origin).dot(cast.ray.direction)
+  let best=null,score=Infinity
+  for(const h of model.geometry.boundsTree.raycast(cast.ray,T.DoubleSide)){
+   if(clip.distanceToPoint(h.point)<-.001||h.face.normal.dot(other.clone().sub(h.point))<0)continue
+   const delta=Math.abs(h.distance-depth)
+   if(delta<score){score=delta;best=h}
+  }
+  return best||picked
+ }
  function brushMove(e){
   const brush=actions.brush()
   if(!brush||actions.locked()||e.buttons>1)return
@@ -645,11 +699,20 @@ export function viewport($,actions){
   return which
  }
  function stop(e){e.stopImmediatePropagation();e.preventDefault()}
- function zValue(point){
-  const d=cast.ray.direction,normal=new T.Vector3(d.x,d.y,0)
-  if(normal.lengthSq()<.002)return null
-  const h=cast.ray.intersectPlane(new T.Plane().setFromNormalAndCoplanarPoint(normal.normalize(),point),new T.Vector3())
-  return h?.z
+ function planarDelta(e){
+   const {x,y,point}=drag
+   const next=cast.ray.intersectPlane(new T.Plane(vec([0,0,1]),-point.z),new T.Vector3())
+   // At a side view the ray is parallel to XY. Use horizontal camera
+   // right and its in-plane perpendicular instead of dividing by near-zero Z.
+   let delta
+   if(next&&Math.abs(cast.ray.direction.z)>=.15)delta=next.sub(point)
+   else{
+    const right=new T.Vector3(1,0,0).applyQuaternion(cam.quaternion).setZ(0).normalize()
+    const up=new T.Vector3(-right.y,right.x,0)
+    delta=right.multiplyScalar(e.clientX-x).addScaledVector(up,y-e.clientY).multiplyScalar(drag.pixel)
+   }
+   delta.z=0
+   return delta
  }
  function coords(text){
   $('coords').hidden=!text;$('coords').textContent=text||''
@@ -741,6 +804,15 @@ export function viewport($,actions){
    canvas.setPointerCapture(e.pointerId);brushMove(e)
    return
   }
+  const grip=tool==='select'&&stickGripAt(e)
+  if(grip){
+   stop(e)
+   const p=links.byId.get(selected),b=canvas.getBoundingClientRect()
+   drag={p,key:grip.key,orig:structuredClone(p),x:e.clientX,y:e.clientY,
+    offsetX:b.left+grip.end[0]-e.clientX,offsetY:b.top+grip.end[1]-e.clientY}
+   canvas.setPointerCapture(e.pointerId)
+   return
+  }
   const handle=tool==='select'&&selected?visibleHandle():null
   if(tool!=='remove'&&!handle){
    if(cutHeight&&target&&!$('islandTarget').hidden){
@@ -775,6 +847,13 @@ export function viewport($,actions){
   }
   const post=hit(group)
   const activeTree=j.forest&&woods.get(j.active),tree=activeTree&&hit(activeTree)
+  if(handle&&selected<0&&handle.object.userData.key!=='tree'){
+   stop(e)
+   drag={fork:treeElbow(j.forest,-selected-1),point:handle.point,key:handle.object.userData.key,
+    x:e.clientX,y:e.clientY,pixel:joint.scale.x}
+   canvas.setPointerCapture(e.pointerId)
+   return
+  }
   if(handle?.object.userData.key==='tree'||!handle&&tree&&(!post||tree.distance<post.distance)&&(!surface||body.transparent||tree.distance<=surface.distance+.01)){
    stop(e)
    let i=-selected-1
@@ -798,8 +877,9 @@ export function viewport($,actions){
   actions.select(id)
   const p=links.byId.get(id),point=(handle||post).point
   const top=point.distanceTo(vec(p.tip)),bottom=p.bridge?point.distanceTo(vec(p.root)):Infinity
-  const key=handle?handle.object.userData.key:p.stick||Math.min(top,bottom)<.7?(top<bottom?'tip':'root'):'shaft'
-  drag={p,key,orig:structuredClone(p),point,z0:zValue(point),x:e.clientX,y:e.clientY}
+  let key=handle?handle.object.userData.key:p.stick||Math.min(top,bottom)<.7?(top<bottom?'tip':'root'):'shaft'
+  if(p.bend&&key==='low')key='bend'
+  drag={p,key,orig:structuredClone(p),point,pixel:joint.scale.x,x:e.clientX,y:e.clientY}
   canvas.setPointerCapture(e.pointerId)
  },true)
  canvas.addEventListener('pointermove',e=>{
@@ -825,28 +905,45 @@ export function viewport($,actions){
   if(!drag)return
   const {point,p,key,orig,x,y}=drag
   if(Math.hypot(e.clientX-x,e.clientY-y)<2&&!drag.changed)return
-  aim(e)
+  aim(drag.offsetX==null?e:{clientX:e.clientX+drag.offsetX,clientY:e.clientY+drag.offsetY})
+  if(drag.fork){
+   const delta=key==='z'?new T.Vector3(0,0,(y-e.clientY)*drag.pixel):planarDelta(e)
+   const to=arr(vec(drag.fork).add(delta))
+   const result=moveTreeElbow(j.forest,drag.fork,to,model.geometry)
+   if(result.error){coords(result.error);return}
+   drag.forest=result.forest
+   joint.position.copy(vec(to))
+   if(treeHighlight){
+    treeHighlight.geometry.dispose()
+    treeHighlight.geometry=meshGeometry(forestMesh(result.preview))
+   }
+   coords(to.map(v=>v.toFixed(2)).join('   ')+' mm')
+   draw();return
+  }
   if(drag.tree!==undefined){
    const h=surfaceAtCursor(true)
    if(!h)return
    drag.to=arr(h.point);drag.changed=true
    handles.children[0]?.position.copy(h.point)
-   coords('FDM · '+drag.to.map(n=>n.toFixed(2)).join('   ')+' mm')
+   coords('FDM Â· '+drag.to.map(n=>n.toFixed(2)).join('   ')+' mm')
    draw();return
   }
   if(key==='z'||key==='lowerZ'){
-   const z=zValue(point)
-   if(z==null||drag.z0==null)return
+   const dz=(y-e.clientY)*drag.pixel
    if(p.bridge){
-    if(!dragElbow(p,orig,key==='lowerZ',z-drag.z0,j.settings[j.mode]))return
+    if(!dragElbow(p,orig,key==='lowerZ',dz,j.settings[j.mode]))return
+   }else if(key==='lowerZ'&&p.bend){
+    const min=p.low[2]+.03,max=p.high[2]-.03
+    if(max<=min)return
+    p.bend[2]=T.MathUtils.clamp(orig.bend[2]+dz,min,max)
    }else{
     const min=(p.parent?startPoint(p,links):p.bend||p.low)[2]+.03
     const s=j.settings[j.mode],max=p.tip[2]-Math.max(0,s.gap)*s.layer-.04
     if(max<=min)return
-    p.high[2]=T.MathUtils.clamp(orig.high[2]+z-drag.z0,min,max)
+    p.high[2]=T.MathUtils.clamp(orig.high[2]+dz,min,max)
    }
   }else if(key==='tip'||key==='root'&&p.bridge){
-   const h=p.bridge?endpointAtCursor(p.id):surfaceAtCursor()
+   const h=p.stick?stickEndAtCursor(p,key,orig):p.bridge?endpointAtCursor(p.id):surfaceAtCursor()
    if(!h||!p.bridge&&h.point.z<=p.high[2]+.02)return
    if(h.ref?.id!=null&&h.ref.id===p[key==='tip'?'rootLink':'tipLink']?.id)return
    if(p.bridge&&!p.stick){
@@ -858,12 +955,16 @@ export function viewport($,actions){
     if(p.stick)midpoint(p)
    }
   }else{
-   const next=cast.ray.intersectPlane(new T.Plane(vec([0,0,1]),-point.z),new T.Vector3())
-   if(!next||Math.abs(cast.ray.direction.z)<.04)return
-   const delta=next.sub(point);delta.z=0
-   for(const k of key==='low'?['low']:p.parent?['high']:p.bridge?(key==='shaft'?['low','high']:['high']):p.bend?['root','low','bend','high']:['root','low','high'])p[k]=arr(vec(orig[k]).add(delta))
+   const delta=planarDelta(e)
+   let keys
+   if(key==='low'||key==='bend')keys=[key]
+   else if(p.parent)keys=['high']
+   else if(p.bridge)keys=key==='shaft'?['low','high']:['high']
+   else if(p.bend)keys=key==='xy'?['high']:['root','low','bend','high']
+   else keys=['root','low','high']
+   for(const k of keys)p[k]=arr(vec(orig[k]).add(delta))
   }
-  const v=key==='tip'||key==='root'||key==='low'?p[key]:key==='lowerZ'?p.low:p.high
+  const v=key==='lowerZ'?(p.bend||p.low):p[key]||p.high
   drag.changed=true;p.manual=true
   const affected=[p,...j.posts.filter(q=>q.parent===p.id||q.ties?.some(t=>t[0]===p.id)),...syncLinks(j,links)]
   for(const q of affected)update(q)
@@ -871,13 +972,18 @@ export function viewport($,actions){
   const issues=audit(j,model.geometry,affected,links)
   for(const q of affected)if(issues.has(q.id))meshes.get(q.id).material=bad
   const warning=issues.values().next().value
-  coords(v.map((n,i)=>'XYZ'[i]+' '+n.toFixed(2)).join('   ')+' mm'+(warning?'  ·  '+warning:''))
+  coords(v.map((n,i)=>'XYZ'[i]+' '+n.toFixed(2)).join('   ')+' mm'+(warning?'  Â·  '+warning:''))
  },true)
  function finish(e){
   if(painting){painting=null;actions.painted();return}
   // The gizmo has the latest pose even if pointerup beats the next frame.
   pendingMove=null;coords(null);control.finish(e?.type==='pointercancel')
   const old=drag;drag=null
+  if(old?.fork){
+   if(old.forest&&e?.type!=='pointercancel')actions.treeJoint(old.forest)
+   else select(selected)
+   return
+  }
   if(old?.changed&&old.tree!==undefined){select(selected);actions.treeMove(old.tree,old.to)}
   else if(old?.changed)actions.finish(old.orig)
  }
