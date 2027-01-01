@@ -1,0 +1,129 @@
+<!doctype html><html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'none'">
+<title>Universal Slicer 0.6.42</title><link rel="icon" href="universal-slicer.png"><link rel="stylesheet" href="style.css"></head>
+<body>
+<header>
+  <div class="brand" translate="no"><img src="universal-slicer.svg" width="40" height="40" alt=""><span>Universal <b>Slicer</b></span></div>
+  <button id="open" title="Open STL, OBJ or saved project (Ctrl+O)"><i data-lucide="folder-open"></i>Open</button>
+  <button id="append" title="Add one or more meshes to this plate"><i data-lucide="file-plus-2"></i>Add models</button>
+  <button id="save" title="Save model, settings and editable supports in a .uslice project (Ctrl+S)"><i data-lucide="save"></i>Save</button>
+  <button id="saveAs" title="Save a new project copy (Ctrl+Shift+S)">Save as…</button>
+  <div id="projectProcess" role="group" aria-label="Project process">
+   <button id="Resin"><i data-lucide="droplet"></i>Resin</button>
+   <button id="FDM"><i data-lucide="printer"></i>FDM</button>
+  </div>
+  <span class="separator"></span>
+  <button class="icon" id="undo" title="Undo (Ctrl+Z)"><i data-lucide="undo-2"></i></button>
+  <button class="icon" id="redo" title="Redo (Ctrl+Shift+Z)"><i data-lucide="redo-2"></i></button>
+  <div class="flex"></div>
+  <button id="mcp" translate="no">MCP</button>
+  <button id="language" translate="no"><i data-lucide="languages"></i><span>简体中文</span></button>
+  <button class="icon" id="help" title="Quick guide"><i data-lucide="circle-help"></i></button>
+  <button class="primary" id="export"><i data-lucide="upload"></i>Export</button>
+</header>
+<main>
+ <article id="viewport">
+   <div id="view"></div>
+   <div id="emptyMessage"><strong>Drop STL or OBJ models onto the plate</strong><button class="primary" id="emptyAdd">Add models</button><span>Ctrl+Z · Undo</span></div>
+   <div id="tools" class="float">
+    <button data-layout="translate" title="Move (G)"><i data-lucide="move-3d"></i>Move</button>
+    <button data-layout="rotate" title="Rotate (R)"><i data-lucide="rotate-3d"></i>Rotate</button>
+    <button data-layout="scale" title="Scale (S)"><i data-lucide="scaling"></i>Scale</button>
+    <button data-layout="box" title="Box select (B)"><i data-lucide="square-dashed"></i>Box</button>
+    <button data-tool="select" class="on" title="Select and drag supports (V)"><i data-lucide="mouse-pointer-2"></i>Select</button>
+    <button data-tool="box" title="Box select (R)"><i data-lucide="square-dashed"></i>Box</button>
+    <button data-tool="lasso" title="Lasso select (Q)"><i data-lucide="lasso"></i>Lasso</button>
+    <button data-tool="add" title="Click a surface to add a support using the current routing mode (A)"><i data-lucide="circle-plus"></i>Add</button>
+    <button data-tool="plate" title="Always place a separate trunk to the build plate (G)"><i data-lucide="arrow-down-to-line"></i>Plate</button>
+    <button data-tool="surface" title="Surface support · Paint an area for evenly spaced tips (S)"><i data-lucide="paintbrush"></i>Surface</button>
+    <button data-tool="bridge" title="Pick two points for a bridge (B). Shift + B routes from one face."><i data-lucide="git-fork"></i>Bridge</button>
+    <button data-tool="stick" title="Pick two points on the model or existing supports (T)"><i data-lucide="move-diagonal-2"></i>Stick</button>
+    <button data-tool="remove" title="Click a support to remove it (D)"><i data-lucide="eraser"></i>Erase</button>
+    <hr>
+    <button id="frame" title="Fit the job to the window (F)"><i data-lucide="scan"></i>Fit</button>
+    <button id="under" title="Toggle underside view (U)"><i data-lucide="box"></i>Below</button>
+   </div>
+   <div class="readout" id="info"></div>
+   <div id="islandTarget" hidden></div>
+   <div id="stickA" class="stickPoint" hidden>A</div>
+   <div id="stickB" class="stickPoint" hidden>B</div>
+   <div id="eyes" class="float">
+    <button id="islandToggle" title="Show or hide the floating island list (I)"><i data-lucide="list-checks"></i>Islands <b id="islandCount"></b></button>
+    <button id="isolate" aria-pressed="false" title="Hide other supports and the raft while placing or editing (O)"><i data-lucide="focus"></i>Isolate</button>
+    <button id="showModel" class="icon on" title="Toggle model"><i data-lucide="box"></i></button>
+    <button id="showPosts" class="icon on" title="Toggle supports"><i data-lucide="network"></i></button>
+    <button id="wireframe" class="icon" title="Wireframe overlay" aria-label="Wireframe overlay" aria-pressed="false"><i data-lucide="grid-3x3"></i></button>
+    <button id="xray" class="icon" title="See supports through the model"><i data-lucide="blend"></i></button>
+   </div>
+   <section id="islandPanel" class="float" hidden aria-label="Island checklist">
+    <div id="islandGrip">
+     <i data-lucide="grip-vertical"></i><strong>Islands</strong><b id="remaining"></b>
+     <span class="flex"></span>
+     <button class="icon" id="foldList" title="Collapse or expand"><i data-lucide="minus"></i></button>
+     <button class="icon" id="closeList" title="Hide checklist"><i data-lucide="x"></i></button>
+    </div>
+    <div id="islandBody">
+     <div class="pair"><button id="rescan"><i data-lucide="scan-search"></i>Check</button>
+     <button id="fixAll">Support all</button></div>
+     <button class="wide" id="trySticks" title="Keep current supports. Try short sticks on unresolved islands. Review orange crossings."><i data-lucide="move-diagonal-2"></i>Try sticks</button>
+     <details id="speckOptions">
+      <summary id="speckTitle">Tiny islands</summary>
+      <div id="speckFields"></div>
+     </details>
+     <div id="islandRows"></div>
+     <div id="islandFace" hidden></div>
+     <div class="pair" id="islandNav">
+      <button id="prevIsland" class="icon" title="Previous island"><i data-lucide="chevron-up"></i></button>
+      <button id="placeIsland" title="Place a support at the focused island">Add here</button>
+      <button id="nextIsland" class="icon" title="Next island"><i data-lucide="chevron-down"></i></button>
+     </div>
+     <p id="snapHereNote" class="snapNote warn" role="status" hidden></p>
+     <button id="snapHere" disabled><i data-lucide="magnet"></i><span>Snap here</span></button>
+     <button id="deleteIsland" class="danger wide" disabled title="Preview removing a loose piece or trimming a tiny feature"><i data-lucide="trash-2"></i>Delete geometry…</button>
+     <button id="solveIsland" disabled title="Dismiss this island without adding a support. Saved with the project."><i data-lucide="circle-check"></i>Mark solved</button>
+     <details id="solvedGroup" hidden>
+      <summary id="solvedCount"></summary>
+      <div id="solvedRows"></div>
+     </details>
+    </div>
+   </section>
+   <canvas id="axes" width="170" height="170"></canvas>
+   <div id="notice" hidden></div>
+   <div id="busy" hidden><span id="busytext"></span><progress id="progress" max="1"></progress><button id="stop">Cancel</button></div>
+   <div id="coords" hidden></div><div id="drop" hidden>Drop STL or OBJ models onto the plate</div><div id="status"></div>
+   <div class="timeline float">
+    <button id="slice" title="Clip the job at the indicated layer (L)"><i data-lucide="layers"></i>Layer preview</button>
+    <button id="peel" aria-pressed="false" title="Clip away lower layers and look up at the model (P)"><i data-lucide="arrow-up-from-line"></i>Bottom up</button>
+    <button id="loopPreview" hidden aria-pressed="true" title="Estimate perimeter lines at the nozzle diameter">Loops</button>
+    <button id="faceLayer" hidden class="icon" title="Look straight at the current layer" aria-label="Look straight at the current layer"><i data-lucide="scan"></i></button>
+    <button id="prev" class="icon" title="Previous layer"><i data-lucide="chevron-left"></i></button>
+    <input id="timelineLayer" type="range" min="1" max="1" value="1" aria-label="Layer number">
+    <button id="next" class="icon" title="Next layer"><i data-lucide="chevron-right"></i></button>
+    <span id="height"></span>
+   </div>
+ </article>
+ <aside>
+  <div class="file">
+    <span id="profileName"></span>
+    <div class="flex"><strong id="name"></strong><small id="dimensions"></small></div>
+    <button id="chooseModel" class="icon" popovertarget="models" title="Active model" hidden><i data-lucide="chevron-down"></i></button>
+    <button id="replace" title="Load revised geometry with the same source coordinates and keep every support (Ctrl+R)"><i data-lucide="refresh-cw"></i>Replace</button>
+  </div>
+  <nav><button data-tab="prepare">Prepare</button><button data-tab="support" class="on">Supports</button><button data-tab="review">Review <b id="badge"></b></button></nav>
+  <div id="workModes"></div>
+  <div class="scroll">
+   <section id="placementSetup" hidden></section>
+   <section id="stickSetup" hidden></section>
+   <section id="surfaceSetup" hidden></section>
+   <section id="models" popover="auto"></section>
+   <div id="process"></div>
+   <section id="prepare" hidden></section>
+   <section id="support"></section>
+   <section id="review" hidden></section>
+  </div>
+  <div class="summary"><span><i data-lucide="git-fork"></i><b id="np"></b> contacts</span><span><i data-lucide="anchor"></i><b id="nf"></b> feet</span><span id="ok"></span></div>
+ </aside>
+</main>
+<input hidden id="picker" type="file" accept=".stl,.obj,.uslice">
+<dialog id="dialog"><div id="dialogContent"></div><footer><button id="cancel">Cancel</button><button class="primary" id="confirm">Continue</button></footer></dialog>
+<script src="app.js"></script></body></html>

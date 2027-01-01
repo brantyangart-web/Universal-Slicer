@@ -1,0 +1,78 @@
+const {app,BrowserWindow,dialog}=require('electron'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict')
+process.argv.push('--test-window')
+const tmp=fs.mkdtempSync(path.join(app.getPath('temp'),'uslice-mesh-'))
+app.setPath('userData',tmp)
+const folder=path.resolve('.bench/mesh'),save=path.join(tmp,'test.uslice')
+fs.mkdirSync(folder,{recursive:true})
+dialog.showSaveDialog=async()=>({filePath:save})
+dialog.showMessageBoxSync=()=>1
+require(process.argv.includes('--release')?'./release/'+require('./package.json').version+'/Universal Slicer/resources/app':'./dist/main.cjs')
+app.whenReady().then(async()=>{
+ const host=BrowserWindow.getAllWindows()[0],web=host.webContents
+ web.setBackgroundThrottling(false)
+ web.on('console-message',e=>{if(e.level==='error'||e.level==='warning')console.log(e.message.slice(0,260))})
+ const js=s=>web.executeJavaScript(s,true),wait=ms=>new Promise(r=>setTimeout(r,ms))
+ const until=async s=>{for(let k=0;k<500;k++){if(await js(s))return;await wait(90)}
+  throw Error(s+' · '+await js('document.querySelector("#notice").textContent'))}
+ const pick=async sel=>js('document.querySelector('+JSON.stringify(sel)+').click()')
+ const click=async id=>{await pick('#'+id);await wait(75);await until('document.querySelector("#busy").hidden')}
+ const shot=async name=>{await wait(300);await web.capturePage();await wait(320)
+  fs.writeFileSync(path.join(folder,name+'.png'),(await web.capturePage()).resize({width:1120}).toPNG())}
+ const val=(id,value)=>js(`(()=>{const el=document.getElementById('${id}');el.value=${value};el.dispatchEvent(new Event('change'));})()`)
+ await new Promise(r=>web.once('did-finish-load',r))
+ const {BoxGeometry}=await import('three')
+ const {initPlate}=await import('./plate.mjs')
+ const {triangles,newJob,join,openProject,project}=await import('./geometry.mjs')
+ const saved=async()=>{await click('save');return openProject(new Uint8Array(fs.readFileSync(save)).buffer)}
+
+ const {makePost}=await import('./geometry.mjs')
+ const {addModels,activate}=await import('./plate.mjs')
+ const {SphereGeometry,TorusGeometry}=await import('three')
+ const large=triangles(new SphereGeometry(10,40,20).translate(-6,0,14))
+ const ring=triangles(new TorusGeometry(4,1.3,10,30).rotateX(Math.PI/2).translate(11,0,14))
+ const job=initPlate(newJob('SplitTest.stl',join([large,ring]),4))
+ job.parts[0].colorTag='blue'
+ job.posts.push({...makePost(job,[-6,0,4]),owner:0})
+ async function load(projectJob){
+  const data=Buffer.from(project(projectJob)).toString('base64')
+  await js(`(()=>{const d=new DataTransfer();d.items.add(new File([Uint8Array.fromBase64('${data}')],'Area.uslice'));document.dispatchEvent(new DragEvent('drop',{dataTransfer:d}))})()`)
+  await until('document.querySelector("#busy").hidden&&document.querySelector("#name").textContent.includes("'+projectJob.name+'")')
+  await pick('[data-tab=support]');await click('frame');await wait(350)
+ }
+
+ await load(job)
+ await pick('[data-tab=prepare]');await pick('[data-page=mesh]');await click('frame')
+ await click('meshTab_split')
+ await click('wireframe');await shot('wireframe')
+ await click('xray');await shot('wire-xray');await click('xray')
+ await click('processMesh')
+ await until('!!document.getElementById("splitDistance")')
+ await click('splitX')
+ await js('const d=document.getElementById("splitDistance");d.value=12;d.dispatchEvent(new Event("input"));true')
+ await shot('split-plane')
+ assert(await js('document.getElementById("dialogContent").scrollHeight<=document.getElementById("dialogContent").clientHeight+2'))
+
+ await click('cancel')
+ assert.equal((await saved()).parts.length,1)
+ await click('processMesh');await click('splitZ')
+ await click('confirm')
+ await wait(350)
+ await shot('split-after')
+ const cut=await saved()
+ assert.equal(cut.parts.length,2)
+ assert.equal(cut.posts.length,0)
+ assert.equal(cut.parts[1].colorTag,'blue')
+ await click('undo');assert.equal((await saved()).posts.length,1)
+ await click('redo');assert.equal((await saved()).parts.length,2)
+ await click('undo')
+ await click('wireframe');await click('splitLoose')
+ await until('!!document.getElementById("splitCanvas")&&document.getElementById("dialog").open')
+ await shot('split-loose')
+ await click('confirm')
+ const separated=await saved()
+ assert.equal(separated.parts.length,2)
+ assert.deepEqual(separated.raw,job.raw)
+ console.log('Wireframe, X-ray, cut preview, cancel, save, undo/redo, loose parts passed')
+ app.exit(0)
+}).catch(e=>{console.log(e.stack.slice(0,680));app.exit(1)})
+setTimeout(()=>{console.log('timeout');app.exit(1)},120000)
