@@ -3,6 +3,16 @@ import {source,activate} from './plate.mjs'
 import {applyDetailDefaults} from './fdm-mesh.mjs'
 import {join} from './geometry.mjs'
 
+export function clearActiveSupports(j,mode,owner){
+ if(j.mode!==mode||j.active!==owner||!j.parts[owner])return false
+ // The alternate layout lives in part.other. Never traverse it during deletion.
+ j.posts=j.posts.filter(p=>p.owner!==owner)
+ j.forest=undefined
+ j.raft=null
+ j.review=undefined
+ return true
+}
+
 // The working layout stays in the standard plate directory. The other
 // process owns its pose, supports and annotations, and shares only source
 // vertices and the model's two independent numeric setting records.

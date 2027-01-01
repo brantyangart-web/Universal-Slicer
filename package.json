@@ -1,10 +1,11 @@
 {
   "name": "universal-slicer",
-  "version": "0.6.42",
+  "version": "0.6.43",
   "description": "",
   "main": "dist/main.cjs",
   "scripts": {
-    "test": "node tests.mjs && node plate-tests.mjs && node placement-tests.mjs && node layout-tests.mjs && node routing-tests.mjs && node surface-tests.mjs && node tree-tests.mjs && node floor-tests.mjs && node update-tests.mjs && node profile-tests.mjs && node transfer-tests.mjs && node fdm-tests.mjs && node taper-tests.mjs && node fine-trunk-tests.mjs && node early-start-tests.mjs && node multipart-tests.mjs && node loop-tests.mjs && node split-tests.mjs && node pivot-tests.mjs && node bed-tests.mjs && node lab-tests.mjs && node bridge-tests.mjs && node resin-tests.mjs && node check-tests.mjs && node mesh-tests.mjs && node repair-tests.mjs && node thin-tests.mjs && node fdm-type-tests.mjs && node area-tests.mjs && node pull-tests.mjs",
+    "test": "node tests.mjs && node plate-tests.mjs && node placement-tests.mjs && node layout-tests.mjs && node routing-tests.mjs && node surface-tests.mjs && node tree-tests.mjs && node floor-tests.mjs && node update-tests.mjs && node profile-tests.mjs && node transfer-tests.mjs && node fdm-tests.mjs && node taper-tests.mjs && node fine-trunk-tests.mjs && node early-start-tests.mjs && node multipart-tests.mjs && node loop-tests.mjs && node split-tests.mjs && node pivot-tests.mjs && node bed-tests.mjs && node lab-tests.mjs && node bridge-tests.mjs && node elbow-tests.mjs && node resin-tests.mjs && node check-tests.mjs && node mesh-tests.mjs && node repair-tests.mjs && node thin-tests.mjs && node fdm-type-tests.mjs && node area-tests.mjs && node pull-tests.mjs",
+    "test:clear": "node build.mjs && electron profile-clear-smoke.cjs",
     "test:early": "node build.mjs && electron early-start-smoke.cjs",
     "test:pivot": "node build.mjs && electron pivot-smoke.cjs && electron pivot-handle-smoke.cjs",
     "test:bed": "node build.mjs && electron bed-smoke.cjs && electron plane-smoke.cjs",

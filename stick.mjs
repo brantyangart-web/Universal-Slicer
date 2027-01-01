@@ -22,6 +22,25 @@ export function connectorWarning(issue){
  return issue==='Exceeds maximum branch tilt'||/ (intersects|inside) model$/.test(issue)
 }
 
+export function articulatedStick(j,p){
+ if(!p.stick||!p.bridge)return
+ const config=configFor(j,p.owner),mode=config.mode||j.mode,s=config.settings[mode]
+ const size=dims(j,p,relation(j))
+ const next={...p,manual:true,stick:false,reason:'Bridge',fixedShaft:true,
+  [mode+'Diameter']:size.stem,bridgeTip:size.tip}
+ if(!fitBridge(next,p.fdmPreset?{...s,...p.fdmPreset}:s)||next.high[2]-next.low[2]<.03)return
+ return next
+}
+export function dragElbow(p,orig,lower,dz,s){
+ const gap=p.tipLink?0:Math.max(0,p.fdmPreset?.gap??s.gap)*s.layer
+ const key=lower?'low':'high'
+ const min=lower?p.root[2]+.04:p.low[2]+.03
+ const max=lower?p.high[2]-.03:p.tip[2]-gap-.04
+ if(max<=min)return false
+ p[key][2]=Math.max(min,Math.min(max,orig[key][2]+dz))
+ return true
+}
+
 function fitBridge(post,s){
  const {root,tip,rootLink,tipLink}=post
  const gap=tipLink?0:s.layer*Math.max(0,s.gap)

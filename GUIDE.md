@@ -1,4 +1,12 @@
-# Universal Slicer 0.6.42
+# Universal Slicer 0.6.43
+
+## Process-specific clearing and bridge controls
+
+Clear FDM supports or Clear Resin supports affects only the current model and process. The other layout stays available when you switch back. Scaling still changes the shared source mesh and requires clearing both layouts after confirmation.
+
+On a selected bridge, drag the lower gold pad to shift the lower elbow sideways and the cyan arrow to adjust its height. The upper pad and blue arrow adjust only the upper elbow. Drag the shaft to move both sideways. For a straight stick, choose **Convert to bridge with elbows** to make its two joints editable. Check the new shape and any clearance warnings. Ctrl+Z restores the straight stick.
+
+## 0.6.42
 
 ## Prepare and export
 

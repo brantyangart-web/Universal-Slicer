@@ -3,7 +3,7 @@ import {forestMesh,tipSlices,selectionParts} from './fdm-mesh.mjs'
 import {areaSelect,areaTool} from './area-select.mjs'
 import {buildVolume,outsideVolume} from './printers.mjs'
 import {supportPick,syncLinks,treePick} from './anchors.mjs'
-import {midpoint,moveBridgeEnd} from './stick.mjs'
+import {midpoint,moveBridgeEnd,dragElbow} from './stick.mjs'
 import {paintView} from './paintview.mjs'
 import {resin,placementControl,jointHandle} from './placement.mjs'
 import {placementDelta} from './plate.mjs'
@@ -71,7 +71,8 @@ export function viewport($,actions){
  const bases=new Map(),woods=new Map(),treeGroup=new T.Group()
  scene.add(treeGroup)
  const meshes=new Map(),control=placementControl(scene,cam,draw,actions),joint=jointHandle(clip)
- scene.add(joint);joint.visible=false
+ const lowerJoint=jointHandle(clip,true)
+ scene.add(joint,lowerJoint);joint.visible=lowerJoint.visible=false
  const marquee=areaSelect(r,cam,orbit,()=>({group,clip,woods,job:j}),actions.batch.region,e=>{aim(e);return supportUnderPointer()})
  const tipHighlight=new T.MeshBasicMaterial({color:0xffbd32,side:T.DoubleSide,depthTest:true,depthWrite:false,transparent:true,opacity:.82,clippingPlanes:[clip]})
  tipHighlight.polygonOffset=true;tipHighlight.polygonOffsetFactor=-1;tipHighlight.polygonOffsetUnits=-2
@@ -167,6 +168,7 @@ export function viewport($,actions){
    flushMove()
    for(const h of handles.children)h.scale.setScalar(5*(cam.top-cam.bottom)/cam.zoom/root.clientHeight)
    joint.scale.setScalar((cam.top-cam.bottom)/cam.zoom/root.clientHeight)
+   lowerJoint.scale.copy(joint.scale)
    for(const m of draft.children)if(m.userData.end)m.scale.setScalar(6*joint.scale.x)
    r.render(scene,cam)
    stickLabels()
@@ -313,6 +315,7 @@ export function viewport($,actions){
   const region=areaTool(actions.tool())
   handles.visible=group.visible&&!mode&&!region
   joint.visible=handles.visible&&!actions.batch.multi()&&selected>0&&!links.byId.get(selected)?.stick
+  lowerJoint.visible=joint.visible&&!!links.byId.get(selected)?.bridge
   draw()
  }
  function dispose(m){if(m){m.removeFromParent();m.geometry.dispose()}}
@@ -364,6 +367,8 @@ export function viewport($,actions){
    handles.add(grip)
   }
   joint.visible=!!p&&!p.stick&&handles.visible
+  lowerJoint.visible=joint.visible&&!!p?.bridge
+  if(lowerJoint.visible)lowerJoint.position.copy(vec(p.low))
   if(p)joint.position.copy(vec(p.high))
   if(p)for(const key of p.stick?['root','tip']:p.parent?['high','tip']:p.bridge?['low','high','root','tip']:['root','high','tip']){
    const h=new T.Mesh(ball,['root','tip'].includes(key)?tipColor:jointColor)
@@ -518,7 +523,7 @@ export function viewport($,actions){
   return nearest
  }
  function visibleHandle(){
-  const grip=hit(handles)||hit(joint)
+  const grip=hit(handles)||[hit(joint),hit(lowerJoint)].filter(Boolean).sort((a,b)=>a.distance-b.distance)[0]
   if(!grip)return
   const surface=!body.transparent&&surfaceAtCursor()
   if(surface&&surface.distance+.001<grip.distance)return
@@ -829,13 +834,17 @@ export function viewport($,actions){
    coords('FDM · '+drag.to.map(n=>n.toFixed(2)).join('   ')+' mm')
    draw();return
   }
-  if(key==='z'){
+  if(key==='z'||key==='lowerZ'){
    const z=zValue(point)
    if(z==null||drag.z0==null)return
-   const min=(p.parent?startPoint(p,links):p.bend||p.low)[2]+.03
-   const s=j.settings[j.mode],max=p.tip[2]-Math.max(0,s.gap)*s.layer-.04
-   if(max<=min)return
-   p.high[2]=T.MathUtils.clamp(orig.high[2]+z-drag.z0,min,max)
+   if(p.bridge){
+    if(!dragElbow(p,orig,key==='lowerZ',z-drag.z0,j.settings[j.mode]))return
+   }else{
+    const min=(p.parent?startPoint(p,links):p.bend||p.low)[2]+.03
+    const s=j.settings[j.mode],max=p.tip[2]-Math.max(0,s.gap)*s.layer-.04
+    if(max<=min)return
+    p.high[2]=T.MathUtils.clamp(orig.high[2]+z-drag.z0,min,max)
+   }
   }else if(key==='tip'||key==='root'&&p.bridge){
    const h=p.bridge?endpointAtCursor(p.id):surfaceAtCursor()
    if(!h||!p.bridge&&h.point.z<=p.high[2]+.02)return
@@ -852,9 +861,9 @@ export function viewport($,actions){
    const next=cast.ray.intersectPlane(new T.Plane(vec([0,0,1]),-point.z),new T.Vector3())
    if(!next||Math.abs(cast.ray.direction.z)<.04)return
    const delta=next.sub(point);delta.z=0
-   for(const k of key==='low'?['low']:p.parent?['high']:p.bridge?['low','high']:p.bend?['root','low','bend','high']:['root','low','high'])p[k]=arr(vec(orig[k]).add(delta))
+   for(const k of key==='low'?['low']:p.parent?['high']:p.bridge?(key==='shaft'?['low','high']:['high']):p.bend?['root','low','bend','high']:['root','low','high'])p[k]=arr(vec(orig[k]).add(delta))
   }
-  const v=key==='tip'||key==='root'||key==='low'?p[key]:p.high
+  const v=key==='tip'||key==='root'||key==='low'?p[key]:key==='lowerZ'?p.low:p.high
   drag.changed=true;p.manual=true
   const affected=[p,...j.posts.filter(q=>q.parent===p.id||q.ties?.some(t=>t[0]===p.id)),...syncLinks(j,links)]
   for(const q of affected)update(q)

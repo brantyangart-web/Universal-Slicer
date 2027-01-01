@@ -3,7 +3,7 @@ import {improves} from './fdm-feedback.mjs'
 import {typePanel,bindTypes} from './fdm-type-panel.mjs'
 import {treePanel,bindTree} from './fdm-panel.mjs'
 import {automaticOptions,needsRebuild} from './fdm-mesh.mjs'
-import {switchPlateProcess,exportPlate,countLayouts} from './processes.mjs'
+import {switchPlateProcess,exportPlate,countLayouts,clearActiveSupports} from './processes.mjs'
 import {refineTapers} from './tapers.mjs'
 import {buildVolume,outsideVolume} from './printers.mjs'
 import {printerPanel,bindPrinter} from './printer-panel.mjs'
@@ -11,7 +11,7 @@ import {setForest,syncLinks,withConnectors} from './anchors.mjs'
 import {multipart3mf} from './export-3mf.mjs'
 import {stlFiles} from './export-stl.mjs'
 import {installLanguage} from './i18n.mjs'
-import {proposedStick,midpoint,connectorWarning} from './stick.mjs'
+import {proposedStick,midpoint,connectorWarning,articulatedStick} from './stick.mjs'
 import {placementName,placementGrade,placementContact,chooseGrade,dimensions,renderPlacement} from './placement-tools.mjs'
 import {SurfaceBrush} from './surface.mjs'
 import {intersecting,proposedSnap,withoutPosts} from './edits.mjs'
@@ -1402,6 +1402,7 @@ function render(){
  <div class="xyz">${p.stick?'Center':'Elbow'} · ${p.high.map((v,i)=>'XYZ'[i]+' '+v.toFixed(2)).join('  ')}</div>
  ${!fdm&&!p.stick?'<div class="xyz"><span>'+tr('Strength','强度')+'</span> · <span>'+gradeOf(p,dims(j,p,links),j.resinTypes)+'</span> · Ø '+dims(j,p,links).tip.toFixed(2)+' mm <span>contact</span></div>':''}
  ${p.stick?stickField('diam',dims(j,p,links).stem):field('diam','Trunk Ø',dims(j,p,links).stem,0,20,.05,'mm','Zero restores automatic sizing. Loaded trunks may be thicker.')}
+ ${p.stick?button('addElbows',null,tr('Convert to bridge with elbows','转换为双关节桥接'),'wide'):p.bridge?'<p class="hint">'+tr('Drag either gold pad to move one elbow. Use the blue arrows for height. Drag the shaft to move both.','拖动金色平面移动单个关节，拖动蓝色箭头调整高度。拖动支柱同时移动两个关节。')+'</p>':''}
  ${batch.sizes(p,false)}
  <p class="hint">${errors.get(p.id)||sizeHint(p)}</p>
  <p id="proximity" class="warn" ${proximity(p)?'':'hidden'}>${tr('Fusion risk. Move the trunk or elbow farther from the model.','有粘连风险。请把支柱或关节移离模型。')}</p>
@@ -1471,7 +1472,7 @@ function render(){
  (raft.lip?setting('shelfPercent',tr('Flat lip width','顶缘宽度'),1,100,1,'%',tr('Flat shelf as a percentage of the flare.','顶缘平台宽度占外扩量的百分比。')):'')}
  </details>
  </div>
- <div class="quickActions" data-pane="auto">${button('quickScan','scan-search',tr('Check islands','检查孤岛'))}${button('clear','trash-2',tr('Clear supports','清除支撑'),'danger','Clear supports on active model')}</div>`
+ <div class="quickActions" data-pane="auto">${button('quickScan','scan-search',tr('Check islands','检查孤岛'))}${button('clear','trash-2',tr('Clear '+j.mode+' supports','清除'+(fdm?'FDM':'树脂')+'支撑'),'danger',tr('Active model and process only','仅当前模型和当前工艺'))}</div>`
  const sealed=Number(j.parts[j.active].shellInfo?.sealed)||0
  $('review').innerHTML=`${pull.html()}<div data-pane="warnings">${!fdm&&sealed?'<div class="revision">'+tr(sealed+(sealed===1?' sealed chamber':' sealed chambers')+' · Check drain holes in Prepare.',sealed+' 个封闭腔 · 请在准备页检查排液孔。')+'</div>':''}${checkPanel(printState,reports)}${revision?'<div class="revision">Model replaced. Placement and supports kept.</div>':''}
  ${g.boundingBox.min.z<-.001?'<p class="warn">Model extends below the plate.</p>':''}
@@ -1735,12 +1736,24 @@ function render(){
  }
  bind('raft',()=>{const r=raftFit(j);if(r)change(()=>j.raft=r);else toast('Add supports with plate feet first.')})
  bind('unraft',()=>change(()=>j.raft=null))
- bind('clear',()=>change(()=>{j.forest=undefined;j.posts=j.posts.filter(p=>p.owner!==j.active);selected=0}))
+ const clearMode=j.mode,clearOwner=j.active
+ bind('clear',()=>{
+  if(j.mode!==clearMode||j.active!==clearOwner||busy||view.dragging())return
+  change(()=>{clearActiveSupports(j,clearMode,clearOwner);batch.reset();selected=0})
+ })
  batch.bind($('support'))
  if(p&&!batch.multi()){
   bind('toPlate',convertToPlate)
   $('detach').hidden=p.bridge||p.bend!==undefined||(!fdm&&p.parent)
   $('diam').onchange=e=>{if(!busy)diameter(number(e.target))}
+  if(p.stick)bind('addElbows',()=>{
+   const next=articulatedStick(j,p)
+   if(!next)return toast(tr('Too little height for two elbows.','高度不足以容纳两个关节。'))
+   const issue=audit(j,g,[next],links).get(p.id)
+   if(issue&&!connectorWarning(issue))return toast(issue)
+   change(()=>Object.assign(p,next))
+   if(issue)toast(issue)
+  })
   bind('del',()=>remove(p.id))
   bind('detach',()=>{
    const q=p.parent?{...p,parent:0}:joinRoute(j,g,p,j.posts,{reduce:false})

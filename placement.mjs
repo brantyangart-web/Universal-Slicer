@@ -211,7 +211,7 @@ export function placementControl(scene,camera,draw,actions){
  return {surfaces:()=>items.map(item=>item.mesh),pose,load,set,down,move,finish,recolor,modelAt:ray=>pickPart(items,ray)?.object.userData.owner,dragging:()=>gizmo.dragging||!!marquee,box:(i=job.active)=>boxes[i]}
 }
 
-export function jointHandle(clip){
+export function jointHandle(clip,lower=false){
  const root=new T.Group()
  const blue=new T.MeshBasicMaterial({color:0x358dff,clippingPlanes:[clip]})
  const gold=new T.MeshBasicMaterial({color:0xffcf52,side:T.DoubleSide,transparent:true,opacity:.82,clippingPlanes:[clip],depthWrite:false})
@@ -221,7 +221,14 @@ export function jointHandle(clip){
   return m
  }
  const pad=add('xy',new T.PlaneGeometry(32,32),gold,0)
- pad.position.set(17,17,0)
+ pad.position.set(lower?-17:17,lower?-17:17,0)
+ if(lower){
+  pad.userData.key='low'
+  const cyan=new T.MeshBasicMaterial({color:0x38ceff,clippingPlanes:[clip]})
+  add('lowerZ',new T.CylinderGeometry(2.6,2.6,42,12).rotateX(Math.PI/2),cyan,21).position.x=-27
+  add('lowerZ',new T.ConeGeometry(8,18,16).rotateX(Math.PI/2),cyan,51).position.x=-27
+  return root
+ }
  add('z',new T.CylinderGeometry(2.6,2.6,48,12).rotateX(Math.PI/2),blue,-25)
  add('z',new T.ConeGeometry(8,18,16).rotateX(-Math.PI/2),blue,-58)
  return root
